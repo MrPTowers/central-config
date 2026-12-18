@@ -1,0 +1,12 @@
+# Shared SSH settings. This repo is public: put hosts, IPs, usernames and
+# anything machine-specific in ~/.ssh/config.local, which is not tracked.
+# The install scripts move an existing ~/.ssh/config there.
+Include config.local
+
+Host github.com
+    User git
+
+Host *
+    # Keep idle connections (and tmux sessions over SSH) from dropping.
+    ServerAliveInterval 60
+    ServerAliveCountMax 3

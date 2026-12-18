@@ -33,7 +33,113 @@ require("lazy").setup({
       vim.cmd([[colorscheme tokyonight-night]])
     end,
   },
+
+  -- Telescope: fuzzy finder for files, text, buffers and help
+  -- (live grep needs ripgrep; the install scripts install it)
+  {
+    "nvim-telescope/telescope.nvim",
+    dependencies = { "nvim-lua/plenary.nvim" },
+    cmd = "Telescope",
+    keys = {
+      { "<leader>ff", "<cmd>Telescope find_files<cr>", desc = "Find files" },
+      { "<leader>fg", "<cmd>Telescope live_grep<cr>", desc = "Search text in project" },
+      { "<leader>fb", "<cmd>Telescope buffers<cr>", desc = "Open buffers" },
+      { "<leader>fh", "<cmd>Telescope help_tags<cr>", desc = "Help" },
+      { "<leader>fd", "<cmd>Telescope diagnostics<cr>", desc = "Diagnostics" },
+    },
+  },
+
+  -- Mason: installs language servers and tools into Neovim's data folder,
+  -- on Linux and Windows alike
+  {
+    "mason-org/mason.nvim",
+    opts = {},
+    config = function(_, opts)
+      require("mason").setup(opts)
+      -- Everything Mason should install (Mason's package names):
+      -- language servers, plus tree-sitter-cli, which builds the
+      -- Treesitter parsers so no system install is needed.
+      local tools = {
+        "pyright",                    -- Python
+        "clangd",                     -- C / C++
+        "typescript-language-server", -- JavaScript / TypeScript
+        "lua-language-server",        -- Lua (this config)
+        "tree-sitter-cli",
+      }
+      local registry = require("mason-registry")
+      registry.refresh(function()
+        for _, name in ipairs(tools) do
+          local ok, pkg = pcall(registry.get_package, name)
+          if ok and not pkg:is_installed() then
+            pkg:install()
+          end
+        end
+      end)
+    end,
+  },
+
+  -- Language servers: configs from nvim-lspconfig. mason-lspconfig turns on
+  -- every server Mason has installed (the list is in the Mason spec above).
+  {
+    "mason-org/mason-lspconfig.nvim",
+    dependencies = { "mason-org/mason.nvim", "neovim/nvim-lspconfig" },
+    opts = {},
+  },
+
+  -- Treesitter: better syntax highlighting. Parsers are compiled, so this
+  -- needs a C compiler (gcc on Linux); without one Neovim keeps its
+  -- built-in highlighting.
+  {
+    "nvim-treesitter/nvim-treesitter",
+    branch = "main",
+    lazy = false,
+    -- Mason first, so its bin folder (with tree-sitter) is on PATH
+    dependencies = { "mason-org/mason.nvim" },
+    config = function()
+      local parsers = {
+        "python", "c", "cpp", "javascript", "typescript", "tsx",
+        "html", "css", "json", "lua", "bash", "markdown", "markdown_inline",
+      }
+      local function install_parsers()
+        require("nvim-treesitter").install(parsers)
+      end
+      if vim.fn.executable("tree-sitter") == 1 then
+        install_parsers()
+      else
+        -- First launch: wait for Mason to finish installing tree-sitter-cli
+        require("mason-registry"):on("package:install:success", vim.schedule_wrap(function(pkg)
+          if pkg.name == "tree-sitter-cli" then
+            install_parsers()
+          end
+        end))
+      end
+      vim.api.nvim_create_autocmd("FileType", {
+        callback = function(args)
+          -- Start highlighting only if the parser for this filetype exists
+          pcall(vim.treesitter.start, args.buf)
+        end,
+      })
+    end,
+  },
 })
+
+-- Language server behaviour once one attaches to a buffer.
+-- Neovim already maps K (hover), grn (rename), gra (code action),
+-- grr (references) and [d / ]d (diagnostics).
+vim.api.nvim_create_autocmd("LspAttach", {
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    local buf = args.buf
+    vim.keymap.set("n", "gd", vim.lsp.buf.definition, { buffer = buf, desc = "Go to definition" })
+    vim.keymap.set("n", "<leader>e", vim.diagnostic.open_float, { buffer = buf, desc = "Show diagnostic" })
+    -- Built-in completion as you type (<C-y> accepts, <C-n>/<C-p> move)
+    if client and client:supports_method("textDocument/completion") then
+      vim.lsp.completion.enable(true, client.id, buf, { autotrigger = true })
+    end
+  end,
+})
+vim.diagnostic.config({ virtual_text = true })
+vim.opt.completeopt = { "menuone", "noselect", "popup" }
 
 -- ==========================================
 -- 3. SENSIBLE OPTIONS (BEHAVIOR & UI)

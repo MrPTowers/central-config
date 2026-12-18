@@ -17,7 +17,10 @@ $Repo = $PSScriptRoot
 $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 
 # Packages installed with winget. Edit this list to add tools.
-$Packages = @('Git.Git', 'Neovim.Neovim')
+# ripgrep/fd: Telescope search. Node.js: language servers Mason installs.
+# GitHub CLI: adding SSH keys to GitHub.
+$Packages = @('Git.Git', 'Neovim.Neovim', 'BurntSushi.ripgrep.MSVC', 'sharkdp.fd',
+              'OpenJS.NodeJS.LTS', 'GitHub.cli')
 
 $HomeDir = $HOME
 $LocalAppData = $env:LOCALAPPDATA
@@ -34,7 +37,10 @@ $Links = @(
     @('git\gitconfig',          (Join-Path $HomeDir '.gitconfig')),
     @('git\ignore',             (Join-Path $HomeDir '.config\git\ignore')),
     @('powershell\profile.ps1', (Join-Path $Docs 'WindowsPowerShell\Microsoft.PowerShell_profile.ps1')),
-    @('powershell\profile.ps1', (Join-Path $Docs 'PowerShell\Microsoft.PowerShell_profile.ps1'))
+    @('powershell\profile.ps1', (Join-Path $Docs 'PowerShell\Microsoft.PowerShell_profile.ps1')),
+    @('ssh\config',             (Join-Path $HomeDir '.ssh\config')),
+    @('claude\CLAUDE.md',       (Join-Path $HomeDir '.claude\CLAUDE.md')),
+    @('claude\settings.json',   (Join-Path $HomeDir '.claude\settings.json'))
 )
 
 function Install-Packages {
@@ -64,6 +70,45 @@ function Write-LocalGitConfig {
         Set-Content -Path $local -Value "[user]`n`temail = $email" -Encoding ascii
         Write-Host "    wrote $local"
     }
+}
+
+# Hosts stay private: an existing ~/.ssh/config becomes ~/.ssh/config.local,
+# which the shared config includes.
+function Initialize-SshConfig {
+    $sshDir = Join-Path $HomeDir '.ssh'
+    New-Item -ItemType Directory -Force $sshDir | Out-Null
+    $cfg = Join-Path $sshDir 'config'
+    $local = Join-Path $sshDir 'config.local'
+    $item = Get-Item $cfg -Force -ErrorAction SilentlyContinue
+    if ($item -and -not $item.LinkType -and -not (Test-Path $local)) {
+        Move-Item $cfg $local
+        Write-Host "    moved   $cfg -> $local (your hosts stay out of the repo)"
+    }
+}
+
+# New machine: create a key and offer to add it to GitHub.
+function New-SshKey {
+    $key = Join-Path $HomeDir '.ssh\id_ed25519'
+    if (Test-Path $key) { return }
+    if (-not (Get-Command ssh-keygen -ErrorAction SilentlyContinue)) {
+        Write-Host 'ssh-keygen not found. Add the OpenSSH Client in Settings > System > Optional features.'
+        return
+    }
+    Write-Host "==> No SSH key found. Creating $key (choose a passphrase)."
+    ssh-keygen -t ed25519 -C "$env:USERNAME@$env:COMPUTERNAME" -f $key
+    Write-Host 'Public key:'
+    Get-Content "$key.pub"
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+        gh auth status *> $null
+        if ($LASTEXITCODE -eq 0) {
+            $answer = Read-Host 'Add this key to your GitHub account with gh? [y/N]'
+            if ($answer -match '^[yY]') {
+                gh ssh-key add "$key.pub" --title $env:COMPUTERNAME
+                return
+            }
+        }
+    }
+    Write-Host 'To use it with GitHub, add it at https://github.com/settings/ssh/new'
 }
 
 function New-ConfigLink([string]$Rel, [string]$Dst) {
@@ -107,8 +152,10 @@ function New-ConfigLink([string]$Rel, [string]$Dst) {
 
 if (-not $LinksOnly) { Install-Packages }
 Write-LocalGitConfig
+Initialize-SshConfig
 Write-Host '==> Linking configs'
 foreach ($pair in $Links) { New-ConfigLink $pair[0] $pair[1] }
+if (-not $LinksOnly) { New-SshKey }
 
 if (-not $Root) {
     $policy = Get-ExecutionPolicy -Scope CurrentUser
