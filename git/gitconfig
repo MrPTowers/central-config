@@ -1,0 +1,8 @@
+[core]
+	fileMode = false
+[user]
+	name = MrPTowers
+# Machine-specific and private settings (user.email, credential helpers).
+# Not tracked; the install scripts create it from your current git config.
+[include]
+	path = ~/.gitconfig.local
